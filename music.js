@@ -10,7 +10,10 @@
      Music.sfx.tick()              single countdown tick
      const stop = Music.sfx.countdown(30, secondsLeft => {...}, () => {...})   // ticks each second
      Music.start() / Music.stop()  turn music on/off (same as the button)
-   Sound effects only play while the sound button is ON (🔊). */
+   Sound effects only play while the sound button is ON (🔊).
+
+   On the quiz page these happen AUTOMATICALLY (it watches #play, #opts, #tm): tense music during questions,
+   lock / correct / wrong sounds, and countdown ticks. Turn that off with  window.MUSIC_AUTO=false  before the script. */
 (function(){
  if(window.__bgMusicLoaded)return;window.__bgMusicLoaded=true;
  function boot(){
@@ -111,6 +114,35 @@
    if(document.hidden)ctx.suspend();else ctx.resume()});
   ui();
   window.Music={start,stop,mode,sfx};
+
+  /* ----- AUTO-INTERACTION with the quiz page (no code changes needed on your site) -----
+     Watches the quiz's own elements (#play, #opts, #tm, .opt classes) and reacts by itself:
+       question screen  -> tense music        other screens -> calm music
+       answer picked    -> "lock" hit         correct answer -> jingle      wrong / time out -> buzz
+       last 8 seconds   -> countdown ticks
+     If those elements don't exist on the page, nothing happens (safe). Disable with: window.MUSIC_AUTO=false */
+  (function auto(){
+   if(window.MUSIC_AUTO===false)return;
+   const G=id=>document.getElementById(id),M=()=>window.Music,play=G("play"),opts=G("opts"),tm=G("tm");
+   if(!play||!opts)return;
+   const showing=()=>!play.classList.contains("hide");
+   let lastShow=null;
+   const syncMode=()=>{const v=showing();if(v===lastShow)return;lastShow=v;M().mode(v?"tension":"calm")};
+   new MutationObserver(syncMode).observe(play,{attributes:true,attributeFilter:["class"]});
+   syncMode();
+   let answered=false,locked=false;
+   new MutationObserver(muts=>{
+    if(muts.some(m=>m.type==="childList")){answered=false;locked=false;lastT=null;return}      /* new question */
+    const sel=opts.querySelector(".opt.sel"),bad=opts.querySelector(".opt.bad"),ok=opts.querySelector(".opt.ok");
+    if(sel&&!locked&&!bad&&!ok){locked=true;M().sfx.lock()}
+    if(!answered&&(bad||ok)){answered=true;
+     if(bad)M().sfx.wrong();else if(ok&&sel)M().sfx.correct();else M().sfx.wrong()}             /* ok without a pick = time ran out */
+   }).observe(opts,{childList:true,attributes:true,attributeFilter:["class"],subtree:true});
+   let lastT=null;
+   if(tm)new MutationObserver(()=>{const n=parseInt(tm.textContent,10);
+    if(isNaN(n)||n===lastT)return;lastT=n;if(n>=1&&n<=8&&!locked)M().sfx.tick(n<=5)
+   }).observe(tm,{childList:true,characterData:true,subtree:true});
+  })();
  }
  if(document.body)boot();else document.addEventListener("DOMContentLoaded",boot);
 })();
